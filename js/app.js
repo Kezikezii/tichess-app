@@ -40,7 +40,7 @@ const KEY = {
   current: "tichess.current",
 };
 
-const LOOKS = { volume: 80, tone: window.phoneEngine ? "soft" : "natural", board: "green", accent: "green", backdrop: "warm", coords: true, dots: true, evalbar: true };
+const LOOKS = { volume: 80, tone: "soft", board: "green", accent: "green", backdrop: "warm", coords: true, dots: true, evalbar: true };
 const BAD = ["inaccuracy", "mistake", "blunder"];
 const settings = {
   ...LOOKS,
@@ -49,12 +49,6 @@ const settings = {
   ...store.get(KEY.settings, {}),
 };
 const saveSettings = () => store.set(KEY.settings, settings);
-// The phone got its own soft wooden sounds after a choice may have been saved.
-if (window.phoneEngine && !store.get("tichess.softPhone", false)) {
-  settings.tone = "soft";
-  saveSettings();
-  store.set("tichess.softPhone", true);
-}
 
 const progress = { puzzles: {}, endgames: {}, openings: {}, games: [], ...store.get(KEY.progress, {}) };
 const saveProgress = () => store.set(KEY.progress, progress);

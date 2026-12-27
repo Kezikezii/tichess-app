@@ -1,70 +1,46 @@
-// Board sounds, made from real recordings of wood being knocked (see
-// sounds/LICENCE.txt). Nothing here is generated: the old version used falling
-// electronic tones, which is exactly what makes a sound feel like an arcade.
-//
-//   light  a piece being put down
-//   firm   a heavier knock, for captures and endings
-//
-// A phone speaker cannot play the deep part of these, and what is left sounds
-// like rubber. The phone has its own recordings instead, of real chess pieces
-// being put down: soft, natural and crisp are three different sets.
+// Board sounds: recordings of real chess pieces being put down on a board (see
+// sounds/LICENCE.txt). Nothing here is generated. Soft, natural and crisp are
+// three different sets, and how many recordings each one has:
+const TAKES = { soft: 5, natural: 3, crisp: 4 };
 
+// A phone speaker drops the deep part of a knock. The laptop would play it and
+// sound heavier, so it is taken out there, to make both sound the same.
 const PHONE = typeof window !== "undefined" && !!window.phoneEngine;
-const TAKES = PHONE ? { soft: 5, natural: 3, crisp: 4 } : { light: 5, firm: 5 };
+const LAPTOP_GAIN = 4;
+
 let ctx = null;
 let out = null;
 let enabled = true;
-let speedScale = 1;
+let pieces = "soft";
 
-// The same recordings, voiced three ways.
-const TONES = PHONE ? {
-  soft: { boost: 0, speed: 1 }, natural: { boost: 0, speed: 1 }, crisp: { boost: 0, speed: 1 },
-} : {
-  soft:    { boost: -7, speed: 0.92 },
-  natural: { boost: 5, speed: 1 },
-  crisp:   { boost: 9, speed: 1.12 },
+const buffers = { soft: [], natural: [], crisp: [] };
+let last = -1;
+
+// Loudness and speed. Speed also sets the pitch: keep it near 1, or the wood
+// stops sounding real. Always one knock: two close together sound like a bounce.
+export const SOUNDS = {
+  move: [0.8, 1],
+  capture: [1, 0.95],
+  castle: [0.9, 1],
+  promote: [1, 1],
+  check: [1, 1],
+  illegal: [0.35, 0.95],
+  start: [0.7, 1],
+  end: [1, 0.93],
 };
 
-const buffers = Object.fromEntries(Object.keys(TAKES).map((kind) => [kind, []]));
-const last = {};
-let pieces = "soft"; // which set the phone plays
-
-// Each sound is a few knocks: [recording, seconds from now, loudness, speed].
-// Speed also sets the pitch. Keep it near 1, or the wood stops sounding real.
-// On the phone everything is one knock: two close together sound like a bounce.
-export const SOUNDS = PHONE ? {
-  move:    [["piece", 0, 0.8, 1]],
-  capture: [["piece", 0, 1, 0.95]],
-  castle:  [["piece", 0, 0.9, 1]],
-  promote: [["piece", 0, 1, 1]],
-  check:   [["piece", 0, 1, 1]],
-  illegal: [["piece", 0, 0.35, 0.95]],
-  start:   [["piece", 0, 0.7, 1]],
-  end:     [["piece", 0, 1, 0.93]],
-} : {
-  move:    [["light", 0, 0.75, 1]],
-  capture: [["light", 0, 0.6, 1.18], ["firm", 0.035, 0.75, 1.12]],
-  castle:  [["light", 0, 0.7, 1], ["light", 0.13, 0.75, 0.95]],
-  promote: [["light", 0, 0.7, 1], ["firm", 0.11, 0.65, 1.2]],
-  check:   [["light", 0, 0.75, 1], ["light", 0.09, 0.6, 1.2]],
-  illegal: [["firm", 0, 0.3, 0.9]],
-  start:   [["light", 0, 0.5, 0.95], ["light", 0.12, 0.6, 1]],
-  end:     [["firm", 0, 0.65, 1.1], ["firm", 0.2, 0.75, 0.92]],
-};
-
-// A little extra crispness, because the contact click is what feels satisfying
-// and small laptop speakers lose it.
-export function makeOutput(c, tone = "natural", volume = 80) {
-  const crisp = c.createBiquadFilter();
-  crisp.type = "highshelf";
-  crisp.frequency.value = 1800;
-  crisp.gain.value = TONES[tone].boost;
+export function makeOutput(c, tone = "soft", volume = 80) {
+  pieces = tone;
   const master = c.createGain();
   master.gain.value = volume / 80;
-  crisp.connect(master).connect(c.destination);
-  pieces = tone;
-  speedScale = TONES[tone].speed;
-  return crisp;
+  master.connect(c.destination);
+  if (PHONE) return master;
+  master.gain.value *= LAPTOP_GAIN;
+  const deep = c.createBiquadFilter();
+  deep.type = "highpass";
+  deep.frequency.value = 700;
+  deep.connect(master);
+  return deep;
 }
 
 export async function loadSounds(c) {
@@ -78,21 +54,18 @@ export async function loadSounds(c) {
 // No two knocks in a row use the same recording, and each one lands slightly
 // differently, the way a hand does.
 export function schedule(c, dest, name, t) {
-  for (const [group, delay, loudness, speed] of SOUNDS[name]) {
-    const kind = PHONE ? pieces : group;
-    let take = Math.floor(Math.random() * (TAKES[kind] - 1));
-    if (take >= last[kind]) take++;
-    if (last[kind] === undefined) take = 0;
-    if (!buffers[kind][take]) continue;
-    last[kind] = take;
-    const src = c.createBufferSource();
-    src.buffer = buffers[kind][take];
-    src.playbackRate.value = speed * speedScale * (0.97 + Math.random() * 0.06);
-    const gain = c.createGain();
-    gain.gain.value = loudness * (0.92 + Math.random() * 0.08);
-    src.connect(gain).connect(dest);
-    src.start(t + delay);
-  }
+  const [loudness, speed] = SOUNDS[name];
+  let take = Math.floor(Math.random() * (TAKES[pieces] - 1));
+  if (take >= last) take++;
+  if (!buffers[pieces][take]) return;
+  last = take;
+  const src = c.createBufferSource();
+  src.buffer = buffers[pieces][take];
+  src.playbackRate.value = speed * (0.97 + Math.random() * 0.06);
+  const gain = c.createGain();
+  gain.gain.value = loudness * (0.92 + Math.random() * 0.08);
+  src.connect(gain).connect(dest);
+  src.start(t);
 }
 
 async function play(name) {
@@ -112,7 +85,7 @@ if (typeof AudioContext !== "undefined") {
 
 export function setSound({ on, volume, tone }) {
   enabled = on && volume > 0;
-  if (ctx) out = makeOutput(ctx, TONES[tone] ? tone : "natural", volume);
+  if (ctx) out = makeOutput(ctx, TAKES[tone] ? tone : "soft", volume);
 }
 
 export const playSample = (name) => play(name);
