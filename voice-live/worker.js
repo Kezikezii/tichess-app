@@ -22,7 +22,9 @@ const ready = (async () => {
   ort.env.wasm.wasmBinary = wasm;
   ort.env.wasm.numThreads = 1;
   const session = await ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
-  return { session, cfg: JSON.parse(new TextDecoder().decode(words)) };
+  const cfg = JSON.parse(new TextDecoder().decode(words));
+  cfg.sounds = new RegExp([...cfg.vowel_clusters.map((c) => c.join("")), "[^]"].join("|"), "gu");
+  return { session, cfg };
 })();
 
 async function speak(text) {
@@ -30,16 +32,20 @@ async function speak(text) {
   const map = cfg.phoneme_id_map;
   const ids = [...map["^"], ...map._];
   // Punctuation is kept, because that is what makes it pause.
+  // A tiny pause where a square would run into the word before it: "to e4", "takes d8".
+  text = text.replace(/\b(to|play|plays|played|takes) (?=e[1-8]\b|[a-h]8\b)/g, "$1, ");
   for (const part of text.split(/(\s*[;:,.!?]+\s*)/)) {
-    const sounds = /^\s*[;:,.!?]+\s*$/.test(part) ? part : part ? (await phonemize(part, "en-us")).join(" ") : "";
-    for (const c of sounds.normalize("NFD")) if (map[c]) ids.push(...map[c], ...map._);
+    const sounds = /^\s*[;:,.!?]+\s*$/.test(part) ? part : part ? (await phonemize(part, "en-us")).join(" ").replace(/oː/g, "ɔː") : ""; // it was never taught the first, so "four" came out as "fair"
+    // "eye", "ay", "ow", "oh" and "oy" are two letters but one sound with its own
+    // number. Sent as two, "knight" comes out as "knit" and "five" as "fiv".
+    for (const c of sounds.normalize("NFD").match(cfg.sounds) || []) if (map[c]) ids.push(...map[c], ...map._);
   }
   ids.push(...map.$);
-  const { noise_scale, length_scale, noise_w } = cfg.inference;
+  // The last three numbers: how much it varies, how slow, how uneven. Steady and a little slow is clearest.
   const out = await session.run({
     input: new ort.Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]),
     input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(ids.length)), [1]),
-    scales: new ort.Tensor("float32", Float32Array.of(noise_scale, length_scale, noise_w), [3]),
+    scales: new ort.Tensor("float32", Float32Array.of(0.33, 1.12, 0.2), [3]),
   });
   return wav(Object.values(out)[0].data, cfg.audio.sample_rate);
 }
