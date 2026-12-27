@@ -1,0 +1,4 @@
+Lesson recordings and the laptop voice: Kokoro-82M by hexgrad, Apache 2.0.
+Phone voice: Piper "hfc_female", trained on Hi-Fi-CAPTAIN by NICT, CC BY-NC-SA 4.0,
+non-commercial use only. Stored at half precision, otherwise unchanged.
+Letters to sounds: phonemizer.js, using eSpeak NG. Runs with ONNX Runtime, MIT.

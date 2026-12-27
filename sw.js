@@ -1,8 +1,8 @@
 // Keeps the whole app on the phone, so it opens without internet. build.mjs fills
 // in the file list and a version made from their contents. A new version is
 // fetched in the background and used the next time Tichess is opened.
-const VERSION = "de20372b483a";
-const FILES = ["icon-180.png","icon-512.png","index.html","js/app.js","js/board.js","js/data.js","js/engine.js","js/explain.js","js/logic.js","js/sound.js","logo.png","manifest.json","pieces/bB.svg","pieces/bK.svg","pieces/bN.svg","pieces/bP.svg","pieces/bQ.svg","pieces/bR.svg","pieces/wB.svg","pieces/wK.svg","pieces/wN.svg","pieces/wP.svg","pieces/wQ.svg","pieces/wR.svg","sounds/LICENCE.txt","sounds/crisp0.ogg","sounds/crisp1.ogg","sounds/crisp2.ogg","sounds/crisp3.ogg","sounds/natural0.ogg","sounds/natural1.ogg","sounds/natural2.ogg","sounds/soft0.ogg","sounds/soft1.ogg","sounds/soft2.ogg","sounds/soft3.ogg","sounds/soft4.ogg","start.css","start.js","styles.css","vendor/Copying.txt","vendor/chess.js","vendor/stockfish-19-single.js","vendor/stockfish.wasm","vendor/stockfish.wasm.js"];
+const VERSION = "d951c7fa51eb";
+const FILES = ["icon-180.png","icon-512.png","index.html","js/app.js","js/board.js","js/data.js","js/engine.js","js/explain.js","js/lessons.js","js/logic.js","js/sound.js","js/voice.js","logo.png","manifest.json","pieces/bB.svg","pieces/bK.svg","pieces/bN.svg","pieces/bP.svg","pieces/bQ.svg","pieces/bR.svg","pieces/wB.svg","pieces/wK.svg","pieces/wN.svg","pieces/wP.svg","pieces/wQ.svg","pieces/wR.svg","sounds/LICENCE.txt","sounds/crisp0.ogg","sounds/crisp1.ogg","sounds/crisp2.ogg","sounds/crisp3.ogg","sounds/natural0.ogg","sounds/natural1.ogg","sounds/natural2.ogg","sounds/soft0.ogg","sounds/soft1.ogg","sounds/soft2.ogg","sounds/soft3.ogg","sounds/soft4.ogg","start.css","start.js","styles.css","vendor/Copying.txt","vendor/chess.js","vendor/stockfish-19-single.js","vendor/stockfish.wasm","vendor/stockfish.wasm.js","voice-live/CREDITS.txt","voice-live/ort-wasm.js","voice-live/ort.js","voice-live/phonemizer.js","voice-live/worker.js","voice/clips.js"];
 const SHELL = "tichess-shell-" + VERSION;
 
 self.addEventListener("install", (e) => e.waitUntil(

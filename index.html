@@ -114,7 +114,7 @@
       </div>
     </div>
     <div class="card coach neutral" id="coachBox">
-      <div class="coach-head"><div class="coach-title" id="coachTitle">Ready</div><span class="label" id="mistakeNavLabel"></span></div>
+      <div class="coach-head"><div class="coach-title" id="coachTitle">Ready</div><span class="label" id="mistakeNavLabel"></span><button class="say-btn" id="sayBtn" title="Read this out loud" aria-label="Read this out loud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg></button></div>
       <div class="coach-body">
         <div class="coach-text" id="coachText"></div>
         <div id="bestMoves"></div>
@@ -128,6 +128,11 @@
           <button class="btn ghost" id="prevMistake" title="Previous mistake">Previous</button>
           <button class="btn ghost" id="toSummary">Summary</button>
           <button class="btn ghost" id="nextMistake" title="Next mistake">Next</button>
+        </div>
+        <div class="mistake-nav" id="talkNav" hidden>
+          <button class="btn ghost" id="talkBack">Back</button>
+          <button class="btn ghost" id="talkPause">Pause</button>
+          <button class="btn" id="talkNext">Next</button>
         </div>
         <button class="btn ghost wide" id="showMeBtn">Show me what happens</button>
         <button class="btn ghost wide" id="threatBtn"><span class="long">What are they threatening?</span><span class="short">Their threat</span></button>
@@ -185,11 +190,13 @@
     <section class="view active" id="view-play">
       <div class="tasks" id="todayCard">
         <button class="tasks-toggle" id="tasksToggle" aria-expanded="false" aria-controls="tasksBody">
-          <b>Tasks</b><span id="tasksHint"></span><i class="chev" aria-hidden="true"></i>
+          <b>Coach</b><span id="tasksHint"></span><i class="chev" aria-hidden="true"></i>
         </button>
         <div class="tasks-body" id="tasksBody" hidden>
+          <button class="btn wide" id="courseBtn"></button>
+          <details class="options" id="courseMore"><summary>All lessons<i class="chev" aria-hidden="true"></i></summary><div class="opening-list" id="courseList"></div></details>
           <div class="today-line" id="todayLine"></div>
-          <button class="btn wide" id="todayBtn">Start</button>
+          <button class="btn ghost wide" id="todayBtn">Start</button>
           <button class="btn ghost wide" id="blunderBtn" style="display:none"></button>
           <div class="today-stats" id="todayStats"></div>
           <div id="ladderBox"></div>
@@ -260,14 +267,17 @@
     </section>
 
     <section class="view" id="view-openings">
+      <button class="row-btn" id="styleBtn" aria-expanded="false"><span>Which opening suits me?</span><small>3 questions</small></button>
+      <div class="style-box" id="styleBox" hidden></div>
       <div class="label">Pick an opening</div>
       <div class="opening-list" id="openingList"></div>
       <div class="opening-detail" id="openingDetail">
         <h3 id="openingTitle">Choose one above</h3>
         <p id="openingWhy">Learn it with arrows first. Then test yourself from memory.</p>
         <div id="openingTools" hidden>
+          <button class="btn wide" id="explainBtn">Explain it to me</button>
           <div class="pair">
-            <button class="btn" id="practiseBtn">Learn with arrows</button>
+            <button class="btn ghost" id="practiseBtn">Learn with arrows</button>
             <button class="btn ghost" id="testBtn">Test me</button>
           </div>
           <label class="check"><input type="checkbox" id="freeOpponent" />Let the bot leave the book sometimes</label>
@@ -326,6 +336,22 @@
     <div class="set-group"><div class="label">Listen</div>
       <div class="segment" id="soundTest"><button data-sound="move">Move</button><button data-sound="capture">Capture</button><button data-sound="check">Check</button><button data-sound="end">Game end</button></div>
     </div>
+    <h3>Coach voice</h3>
+    <div class="set-group"><div class="label">Read out</div>
+      <div class="segment" data-setting="voice" role="group">
+        <button data-value="all">Everything</button>
+        <button data-value="mistakes">Mistakes</button>
+        <button data-value="off">Off</button>
+      </div>
+    </div>
+    <div class="set-group"><div class="label">Speed</div>
+      <div class="segment" data-setting="pace" role="group">
+        <button data-value="slow">Slow</button>
+        <button data-value="normal">Normal</button>
+        <button data-value="fast">Fast</button>
+      </div>
+    </div>
+    <label class="field" id="voiceField">Voice<select id="voiceSelect"></select></label>
     <h3>Colours</h3>
     <div class="set-group"><div class="label">Board</div>
       <div class="swatches" data-setting="board" role="group">

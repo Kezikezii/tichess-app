@@ -85,6 +85,7 @@
       return;
     }
     window.phoneEngine = "vendor/stockfish-19-single.js";
+    window.phoneVoice = "voice-live/worker.js";
     await import("./js/app.js");
     box.remove();
     stayAwake();

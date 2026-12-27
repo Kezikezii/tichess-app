@@ -8,6 +8,8 @@ import {
 } from "./logic.js";
 import { coveredSquares, goodMoveWords, ideaOf, lesson, replyStory, temptingReplies } from "./explain.js";
 import { playMove, playIllegal, playGameEnd, playStart, playSample, setSound } from "./sound.js";
+import { COURSE, OPENING_TALKS, STYLE, fitWords, openingWords, suitsYou, wrongWords } from "./lessons.js";
+import { isSpeaking, prepare, say, setVoice, startVoice, stop as hush, voiceMode, voices } from "./voice.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -40,7 +42,7 @@ const KEY = {
   current: "tichess.current",
 };
 
-const LOOKS = { volume: 80, tone: "soft", board: "green", accent: "green", backdrop: "warm", coords: true, dots: true, evalbar: true };
+const LOOKS = { volume: 80, tone: "soft", board: "green", accent: "green", backdrop: "warm", coords: true, dots: true, evalbar: true, voice: "all", pace: "normal", voiceName: "" };
 const BAD = ["inaccuracy", "mistake", "blunder"];
 const settings = {
   ...LOOKS,
@@ -50,7 +52,7 @@ const settings = {
 };
 const saveSettings = () => store.set(KEY.settings, settings);
 
-const progress = { puzzles: {}, endgames: {}, openings: {}, games: [], ...store.get(KEY.progress, {}) };
+const progress = { puzzles: {}, endgames: {}, openings: {}, course: {}, games: [], ...store.get(KEY.progress, {}) };
 const saveProgress = () => store.set(KEY.progress, progress);
 
 let mistakes = store.get(KEY.mistakes, []);
@@ -111,6 +113,7 @@ const freshGame = () => ({
   guided: null,
   test: null,
   drill: null,
+  talk: null,            // a lesson the coach is talking through: see talkGo
   endgame: null,
   branch: null,          // set while you replay a moment from a reviewed game
   what: null,            // a line being shown while looking back: { key, n, game, arrow }
@@ -146,9 +149,12 @@ const blind = () => S.ranked && !isOver();
 const exploring = () => !!(S.branch && S.branch.explore);
 const myColor = () => (exploring() ? (S.playerColor === "w" ? "b" : "w") : S.playerColor);
 const myTurn = () => S.game.turn() === S.playerColor;
+// Learning something on the board, not playing a game.
+const inLesson = () => !!(S.drill || S.test || S.talk);
 const inTactics = () => document.body.classList.contains("tactics");
 
 function stopThinking() {
+  hush();
   S.gen++;
   S.engine.stop();
   S.bots.stop();
@@ -244,7 +250,7 @@ function drawBoard() {
   }
 
   const g = S.game;
-  const help = !blind() && !isOver() && !exploring() && !S.drill && !S.test;
+  const help = !blind() && !isOver() && !exploring() && !inLesson();
   let hanging = [], loose = [];
   const arrows = [...hover];
   if (help && settings.threats && myTurn()) {
@@ -258,6 +264,8 @@ function drawBoard() {
   if (S.hintArrow && !blind()) arrows.push({ color: "#3aa0e8", width: 0.17, ...S.hintArrow });
   if (S.guideArrow && !blind()) arrows.push({ ...S.guideArrow, color: "#f0c23c", width: 0.19 });
 
+  if (S.talk) arrows.push(...talkArrows());
+
   S.board.render(g, {
     lastMove: S.lastMove,
     grade: isOver() ? badgeFor(g.history().length - 1) : null,
@@ -265,7 +273,7 @@ function drawBoard() {
     hanging: exploring() ? coveredSquares(g) : hanging.map((d) => d.square),
     loose: loose.map((d) => d.square),
     arrows,
-    labels: blind() ? null : S.guideLabels,
+    labels: blind() ? null : S.talk ? S.talk.steps[S.talk.at].names : S.guideLabels,
   });
 }
 
@@ -287,6 +295,7 @@ function renderStatus() {
   let text;
   if (S.flash) text = S.flash;
   else if (S.what) text = S.what.caption || "Showing what would happen.";
+  else if (S.talk && S.review.ply === null) text = S.talk.asking ? "Your turn. Move a piece." : S.talk.auto ? "Listen and watch." : "Paused.";
   else if (S.review.ply !== null) text = "Looking back. The game has not moved.";
   else if (exploring()) {
     text = isOver() ? (S.game.isCheckmate() ? "Checkmate. The red squares are covered." : "It is a draw.")
@@ -297,7 +306,7 @@ function renderStatus() {
   else if (!myTurn()) text = S.guided || S.test ? "Their move." : S.opp.name + " is thinking.";
   else {
     text = g.isCheck() ? "You are in check." : "Your move.";
-    if (!blind() && settings.threats && !S.drill && !S.test) {
+    if (!blind() && settings.threats && !inLesson()) {
       const n = inDanger(g, S.playerColor).length;
       if (n) text += n === 1 ? " One of your pieces is in danger." : ` ${n} of your pieces are in danger.`;
     }
@@ -346,6 +355,7 @@ function renderPlayers() {
       (taken[i + 1] !== t && many(t) > 1 ? `<i class="short">${many(t)}</i>` : "")
     ).join("") + (diff > 0 ? `<b>+${diff}</b>` : "");
   };
+  if (S.talk) lead = 0; // the score means nothing in a made up position
   fill($("#takenYou"), you, lead);
   fill($("#takenOpp"), opp, -lead);
 }
@@ -459,8 +469,10 @@ function setReview(ply, kind = "game") {
   }
   if (kind === "puzzle") { drawPuzzleBoard(); return; }
   S.hoverMove = null;
+  hush();
   showGrade(t.review.ply);
   render();
+  if (S.summary && ply !== null && t.review.ply !== null) sayCard();
 }
 
 function stepReview(kind, act) {
@@ -499,16 +511,19 @@ const myMistakes = () => S.grades.flatMap((x, i) => (x && x.mine && (x.tag === "
 
 function renderMistakeNav() {
   const { ply } = S.review;
+  const { talk } = S;
+  $("#talkNav").hidden = !talk;
   const list = S.summary && ply !== null ? myMistakes() : [];
   const shown = ply !== null && ply >= 0 && S.summary ? S.grades[ply] : null;
   const canExplore = !!shown && shown.mine && !(S.review.game && S.review.game.isGameOver());
   show($("#exploreBtn"), canExplore);
   $("#exploreBtn").onclick = () => startBranch(ply, true);
   $("#mistakeNav").hidden = !list.length;
-  $("#mistakeNavLabel").textContent = "";
+  $("#mistakeNavLabel").textContent = talk ? `${talk.at + 1} of ${talk.steps.length}` : "";
+  if (talk) renderTalkNav();
   if (!list.length) return;
   const at = list.indexOf(ply);
-  $("#mistakeNavLabel").textContent = at < 0 ? `${list.length} mistake${list.length > 1 ? "s" : ""}` : `Mistake ${at + 1} of ${list.length}`;
+  $("#mistakeNavLabel").textContent = at < 0 ? `${list.length} mistake${list.length > 1 ? "s" : ""}` : `${at + 1} of ${list.length}`;
   const go = (id, i) => {
     $(id).disabled = i === undefined;
     $(id).onclick = () => setReview(i);
@@ -542,9 +557,12 @@ function showStep(key, n) {
 
 async function watchLine(key) {
   const id = ++S.watch;
+  hush();
   for (let n = 0; n <= S.lesson[key].steps.length; n++) {
     showStep(key, n);
-    await sleep(n ? 1600 : 800);
+    // With the voice on, each move is explained before the next one is played.
+    const told = n && voiceMode() !== "off" ? say(S.what.caption) : null;
+    await Promise.all([sleep(n ? 1600 : 800), told]);
     if (S.watch !== id) return;
   }
 }
@@ -648,8 +666,10 @@ async function findTries(ply) {
     saveGames();
   }
   if (!S.what) {
+    const quiet = !isSpeaking();
     showGrade(ply);
     drawBoard();
+    if (quiet) sayCard();
   }
 }
 
@@ -706,9 +726,22 @@ function showGrade(ply) {
 
 // ---------------------------------------------------------------- coach
 
-function coach(kind, title, text, { action = null, best = null, html = "" } = {}) {
+function coach(kind, title, text, { action = null, best = null, html = "", quiet = false } = {}) {
   S.coachNow = { kind, title, text, action, best, html };
   paintCoach(S.coachNow);
+  // A lesson does its own talking, and waits for it.
+  if (!quiet && !S.talk) sayCard();
+}
+
+// Reads the coach's card out loud. "Mistakes" keeps quiet about everything else.
+function sayCard(always = false) {
+  if (blind()) return;
+  const mode = voiceMode();
+  const card = $("#coachBox");
+  if (!always && (mode === "off" || (mode === "mistakes" && !BAD.some((k) => card.classList.contains(k))))) return;
+  const parts = [$("#coachTitle").textContent, $("#coachText").textContent];
+  for (const el of $$("#bestMoves .why, #bestMoves .tip")) parts.push(el.querySelector("b").textContent, el.querySelector("p")?.textContent ?? el.lastChild.textContent);
+  say(parts.filter(Boolean).map((t) => (/[.!?]$/.test(t.trim()) ? t : t + ".")).join(" "));
 }
 
 function paintCoach({ kind, title, text, action, best, html = "" }) {
@@ -734,14 +767,14 @@ function paintCoach({ kind, title, text, action, best, html = "" }) {
 }
 
 function renderCoachButtons() {
-  const on = !isOver() && !exploring() && !S.drill && !S.test && S.review.ply === null;
+  const on = !isOver() && !exploring() && !inLesson() && S.review.ply === null;
   show($("#showMeBtn"), on);
   show($("#threatBtn"), on && !S.peek);
   show($("#deeperBtn"), on && !S.peek);
   $("#showMeBtn").textContent = S.peek ? "Put it back" : "Show me what happens";
-  $("#undoBtn").disabled = S.past || S.ranked || !!S.drill || !!S.test || !!S.flagged || S.resigned;
+  $("#undoBtn").disabled = S.past || S.ranked || inLesson() || !!S.flagged || S.resigned;
   $("#hintBtn").disabled = !on || !!S.peek;
-  $("#resignBtn").disabled = isOver() || !!S.drill || !!S.test || !S.game.history().length;
+  $("#resignBtn").disabled = isOver() || inLesson() || !S.game.history().length;
   $("#previewBox").hidden = !settings.preview;
   $("#newGame").textContent = S.branch ? "Back to review" : "New game";
   if (S.branch) $("#resignBtn").disabled = true;
@@ -841,6 +874,7 @@ async function showMe() {
 // ---------------------------------------------------------------- playing
 
 function onSelect(sq) {
+  if (S.talk && !S.talk.asking) return;
   if (S.review.ply !== null || S.busy || S.peek || isOver() || !myTurn()) return;
   const piece = S.game.get(sq);
   if (piece && piece.color === S.playerColor) {
@@ -872,9 +906,9 @@ function chooseMove(game, view, boardSel, from, to, redraw, play) {
 
 function onMove(from, to) {
   if (S.review.ply !== null) { setReview(null); return; }
-  if (S.busy || S.peek || isOver() || !myTurn()) return;
+  if (S.busy || S.peek || isOver() || !myTurn() || (S.talk && !S.talk.asking)) return;
   chooseMove(S.game, S.board, "#board", from, to, drawBoard,
-    exploring() ? onExploreMove : S.drill ? onDrillMove : S.test ? onTestMove : applyPlayerMove);
+    exploring() ? onExploreMove : S.drill ? onDrillMove : S.test ? onTestMove : S.talk ? onTalkMove : applyPlayerMove);
 }
 
 const PROMOTION_CHOICES = [["q", "queen"], ["n", "knight"], ["r", "rook"], ["b", "bishop"]];
@@ -919,7 +953,7 @@ function startPractice({ color, elo = settings.elo } = {}) {
   if (!canLeave()) return;
   const side = color || (settings.side === "r" ? (Math.random() < 0.5 ? "w" : "b") : settings.side);
   resetGame({ color: side, clock: true, opp: { name: nearestBot(elo).name, elo } });
-  coach("neutral", "New game", "Before every move ask: what are they threatening, and is my move safe?");
+  coach("neutral", "New game", "Before every move ask: what are they threatening, and is my move safe?", { quiet: true });
   playStart();
   render();
   if (myTurn()) preAnalyse();
@@ -948,7 +982,7 @@ function keepCurrent() {
   if (S.peek) return;
   const moves = S.game.history();
   const live = moves.length && !isOver() && S.startFen === START_FEN &&
-    !S.drill && !S.test && !S.branch && !S.guided && !S.endgame && !S.past;
+    !inLesson() && !S.branch && !S.guided && !S.endgame && !S.past;
   try {
     if (!live) localStorage.removeItem(KEY.current);
     else {
@@ -984,6 +1018,7 @@ function commit(mv) {
 }
 
 async function applyPlayerMove(from, to, promotion) {
+  hush();
   const gen = S.gen;
   const fenBefore = S.game.fen();
   const mv = S.game.move({ from, to, promotion });
@@ -1045,7 +1080,7 @@ async function gradeMove(fenBefore, mv, fenAfter) {
 }
 
 function sayGrade(g, fenBefore) {
-  const extra = { best: g.list };
+  const extra = { best: g.list, quiet: !!S.guided && !BAD.includes(g.tag) };
   const idea = BAD.includes(g.tag) ? "" : ideaOf(g);
   // Trying again after a mistake: say plainly whether this one is better.
   if (S.branch && S.game.history().length === 1 && g.loss <= 90) {
@@ -1104,7 +1139,7 @@ async function botTurn() {
 }
 
 function takeBack() {
-  if (S.past || S.ranked || S.drill || S.test || S.flagged || S.resigned) return;
+  if (S.past || S.ranked || inLesson() || S.flagged || S.resigned) return;
   if (S.peek) { showMe(); return; }
   if (!S.game.history({ verbose: true }).some((m) => m.color === S.playerColor)) return;
   stopThinking();
@@ -1230,7 +1265,7 @@ function renderGames() {
 let leaving = null;
 function openGame(rec) {
   if (!canLeave()) return;
-  if (!isOver() && !S.drill && !S.test && !S.branch && S.game.history().length > 1 && leaving !== rec.id) {
+  if (!isOver() && !inLesson() && !S.branch && S.game.history().length > 1 && leaving !== rec.id) {
     leaving = rec.id;
     flash("Pick it again to leave this game.");
     setTimeout(() => { leaving = null; }, 3500);
@@ -1274,7 +1309,7 @@ function settleRanked(result) {
 
 function renderGameOver() {
   const box = $("#gameOver");
-  if (!isOver() || S.cardClosed || S.branch || S.drill || S.test || S.review.ply !== null) {
+  if (!isOver() || S.cardClosed || S.branch || inLesson() || S.review.ply !== null) {
     box.classList.remove("show");
     return;
   }
@@ -1297,7 +1332,7 @@ function disarmResign() {
   $("#resignBtn").textContent = "Resign";
 }
 function resign() {
-  if (isOver() || S.drill || S.test) return;
+  if (isOver() || inLesson()) return;
   if (!resignTimer) {
     $("#resignBtn").textContent = isPhone.matches ? "Sure?" : "Press again to resign";
     resignTimer = setTimeout(disarmResign, 3000);
@@ -1508,7 +1543,7 @@ function renderOpenings() {
     const days = rec ? Math.ceil((rec.due - Date.now()) / DAY) : 0;
     const b = document.createElement("button");
     b.className = "row-btn" + (picked === op ? " active" : "") + (rec && days > 0 ? " done" : "");
-    b.innerHTML = `<span>${op.name}</span><small>${!rec ? (op.forWhite ? "as White" : "as Black") : days > 0 ? `known, back in ${days} day${days > 1 ? "s" : ""}` : "test yourself today"}</small>`;
+    b.innerHTML = `<span>${op.name}</span><small>${settings.style?.includes(op.id) ? "suits you, " : ""}${!rec ? (op.forWhite ? "as White" : "as Black") : days > 0 ? `known, back in ${days} day${days > 1 ? "s" : ""}` : "test yourself today"}</small>`;
     b.onclick = () => pickOpening(op);
     el.appendChild(b);
   }
@@ -1519,7 +1554,7 @@ function pickOpening(op) {
   picked = op;
   renderOpenings();
   $("#openingTitle").textContent = op.name;
-  $("#openingWhy").textContent = op.why;
+  $("#openingWhy").innerHTML = `<b>The idea: ${OPENING_TALKS[op.id].rule}</b> ${op.why}`;
   $("#openingTools").hidden = false;
   $("#openingIdeas").innerHTML = op.ideas.map((i) => `<li>${i}</li>`).join("");
   const byPly = new Map();
@@ -1535,6 +1570,8 @@ function pickOpening(op) {
         [...list.values()].map((d) => `<div class="branch-line"><span>if ${d.san}</span><b>play ${d.reply}</b><span>${verdict[d.kind]}</span></div>`).join("")
       ).join("")
     : "";
+  // On the phone the list is longer than the screen.
+  if (isPhone.matches) $("#openingDetail").scrollIntoView({ block: "start" });
 }
 
 // From memory, no arrows. This is the one that counts towards knowing it.
@@ -1691,6 +1728,7 @@ function showGuide(san, label, why) {
   $("#guideWhy").textContent = why;
   $("#guideBox").hidden = false;
   drawBoard();
+  if (voiceMode() === "all" && !isSpeaking()) say(`${explainMove(mv).replace(/[^.]$/, "$&.")} ${why}`);
 }
 
 function hideGuide() {
@@ -1698,6 +1736,210 @@ function hideGuide() {
   S.guideLabels = null;
   // In guided play the card stays put between moves so the column never jumps.
   if (!S.guided) $("#guideBox").hidden = true;
+}
+
+// ---------------------------------------------------------------- lessons the coach talks through
+
+const STEP_GAP = 450;
+const bare = (san) => san.replace(/[+#]/g, "");
+
+function startTalk(talk) {
+  if (!canLeave()) return;
+  if (inTactics()) switchTab("play");
+  resetGame({ fen: talk.steps[0].fen, color: talk.color, talk: { ...talk, at: 0, run: 0, auto: true, asking: false }, opp: { name: "Coach", elo: "" } });
+  talkGo(0);
+}
+
+// Shows one step: the board as it is by then, the words, and the arrows. Going
+// back is the same thing with a smaller number, so nothing can get out of step.
+async function talkGo(n) {
+  const t = S.talk;
+  const run = ++t.run;
+  hush();
+  t.at = n;
+  t.asking = !!t.steps[n].ask;
+  t.reply = null;
+  const from = t.steps.findLastIndex((s, i) => i <= n && s.fen);
+  const g = new Chess(t.steps[from].fen);
+  let last = null;
+  for (let i = from; i <= n; i++) {
+    const s = t.steps[i];
+    if (s.move) last = g.move(s.move);
+    if (s.ask && i < n) last = g.move(s.ask[0]);
+  }
+  const step = t.steps[n];
+  Object.assign(S, { game: g, startFen: t.steps[from].fen, lastMove: last ? { from: last.from, to: last.to } : null, hintArrow: null });
+  Object.assign(S.review, { ply: null, game: null, arrow: null });
+  clearSelection(S.board);
+  if (step.move) playMove(g, last);
+  coach("neutral", step.title || t.name, step.say);
+  if (n === t.steps.length - 1 && t.done) t.done();
+  render();
+  if (t.steps[n + 1]) prepare(t.steps[n + 1].say);
+  if (!await say(step.say) || S.talk !== t || t.run !== run || t.asking || !t.auto) return;
+  await sleep(STEP_GAP);
+  if (S.talk === t && t.run === run && t.auto && n < t.steps.length - 1) talkGo(n + 1);
+}
+
+// Your turn in a lesson.
+async function onTalkMove(from, to, promotion) {
+  const t = S.talk;
+  const step = t.steps[t.at];
+  const run = ++t.run;
+  const mv = new Chess(S.game.fen()).move({ from, to, promotion });
+  hush();
+  if (!step.ask.some((a) => bare(a) === bare(mv.san))) {
+    playIllegal();
+    // Said once in words. The second time the arrow shows it.
+    if (t.missed === t.at) {
+      const w = new Chess(S.game.fen()).move(step.ask[0]);
+      S.hintArrow = { from: w.from, to: w.to };
+    }
+    t.missed = t.at;
+    const words = wrongWords(step, !!S.hintArrow);
+    coach("inaccuracy", "Try again", words);
+    render();
+    say(words);
+    return;
+  }
+  S.game.move(mv.san);
+  S.lastMove = { from: mv.from, to: mv.to };
+  S.hintArrow = null;
+  t.asking = false;
+  playMove(S.game, mv);
+  coach("good", "Yes", step.right);
+  render();
+  if (!await say(step.right) || S.talk !== t || t.run !== run || !t.auto) return;
+  await sleep(STEP_GAP);
+  if (S.talk === t && t.run === run && t.auto && t.at < t.steps.length - 1) talkGo(t.at + 1);
+}
+
+const talkArrows = () => (S.talk.steps[S.talk.at].show || "").split(" ").filter(Boolean).map((a) => {
+  const theirs = a[0] === "!";
+  const uci = theirs ? a.slice(1) : a;
+  return { from: uci.slice(0, 2), to: uci.slice(2, 4), color: theirs ? "#e2483d" : "#81b64c", width: 0.14, opacity: 0.85 };
+});
+
+function renderTalkNav() {
+  const t = S.talk;
+  const end = t.at === t.steps.length - 1;
+  $("#talkBack").disabled = t.at === 0;
+  $("#talkBack").onclick = () => talkGo(t.at - 1);
+  $("#talkPause").textContent = end ? "Again" : t.auto ? "Pause" : "Carry on";
+  $("#talkPause").onclick = () => {
+    if (end) return talkGo(0);
+    t.auto = !t.auto;
+    if (t.auto) return talkGo(t.asking || t.at === t.steps.length - 1 ? t.at : t.at + 1);
+    t.run++;
+    hush();
+    render();
+  };
+  $("#talkNext").textContent = end ? t.next.label : "Next";
+  $("#talkNext").onclick = () => (end ? t.next.run() : talkGo(t.at + 1));
+  const btn = $("#retryBtn");
+  show(btn, end && !!t.practise);
+  if (end && t.practise) {
+    btn.textContent = t.practise.label;
+    btn.onclick = t.practise.run;
+  }
+}
+
+// What a move does for you in the opening, in the coach's three goals.
+function goalOf(mv) {
+  if (/[kq]/.test(mv.flags)) return "Goal 3: castle";
+  if ("nb".includes(mv.piece) && mv.from[1] === (mv.color === "w" ? "1" : "8")) return "Goal 2: get a piece out";
+  if (mv.piece === "p" && "cde".includes(mv.to[0])) return "Goal 1: fight for the middle";
+  return "Your move";
+}
+
+function explainOpening(op) {
+  const t = OPENING_TALKS[op.id];
+  const words = openingWords(op);
+  const color = op.forWhite ? "w" : "b";
+  const g = new Chess();
+  const steps = [
+    { fen: START_FEN, say: words.intro },
+    { say: words.idea, title: "The idea" },
+    ...op.moves.map((san, i) => {
+      const mv = g.move(san);
+      return { move: san, say: t.say[i][0], show: t.say[i][1], title: mv.color === color ? goalOf(mv) : "Their move" };
+    }),
+    { say: t.plan[0], show: t.plan[1], title: "What next" },
+    { say: words.other, title: "If they play something else" },
+  ];
+  startTalk({ name: op.name, color, steps, next: { label: "Try it", run: () => startGuided(op) } });
+}
+
+const nextLesson = () => COURSE.find((l) => !progress.course[l.id]);
+
+function startCourse(l) {
+  const at = COURSE.indexOf(l);
+  const after = COURSE[at + 1];
+  const p = l.practise;
+  startTalk({
+    name: l.name, color: l.color, steps: l.steps,
+    done: () => {
+      progress.course[l.id] = Date.now();
+      saveProgress();
+      renderToday();
+    },
+    next: after ? { label: "Next lesson", run: () => startCourse(after) } : { label: "Play", run: () => startPractice({ elo: 400 }) },
+    practise: !p ? null
+      : p.motif ? { label: "Practise with puzzles", run: () => startLesson(LESSONS.find((x) => x.motif === p.motif)) }
+      : p.endgame ? { label: "Practise it", run: () => startEndgame(ENDGAMES.find((x) => x.id === p.endgame)) }
+      : p.style ? { label: "Find my opening", run: () => { switchTab("openings"); showMenu(true); askStyle(); } }
+      : { label: `Try it against ${nearestBot(p.elo).name}`, run: () => startPractice({ elo: p.elo }) },
+  });
+}
+
+function renderCourse() {
+  const next = nextLesson();
+  const done = COURSE.filter((l) => progress.course[l.id]).length;
+  $("#courseBtn").textContent = !next ? "Start the lessons again" : done ? "Next lesson" : "Start from scratch";
+  $("#courseBtn").onclick = () => startCourse(next || COURSE[0]);
+  $("#courseList").replaceChildren(...COURSE.map((l, i) => {
+    const b = document.createElement("button");
+    const known = !!progress.course[l.id];
+    b.className = "row-btn" + (known ? " done" : l === next ? " active" : "");
+    b.innerHTML = `<span>${i + 1}. ${l.name}</span><small>${known ? "done" : l === next ? "next" : ""}</small>`;
+    b.onclick = () => startCourse(l);
+    return b;
+  }));
+}
+
+// ---------------------------------------------------------------- which opening suits you
+
+const answers = {};
+function askStyle(at = 0) {
+  const box = $("#styleBox");
+  const q = STYLE[at];
+  box.hidden = false;
+  $("#styleBtn").setAttribute("aria-expanded", "true");
+  const row = (text, note, run) => {
+    const b = document.createElement("button");
+    b.className = "row-btn";
+    b.innerHTML = `<span>${text}</span><small>${note}</small>`;
+    b.onclick = run;
+    return b;
+  };
+  const words = (cls, text) => Object.assign(document.createElement("div"), { className: cls, textContent: text });
+  const aloud = (text) => { if (voiceMode() === "all") say(text); };
+  if (q) {
+    box.replaceChildren(words("label", `Question ${at + 1} of ${STYLE.length}`), words("style-ask", q.ask),
+      ...q.options.map(([id, text]) => row(text, "", () => { answers[q.id] = id; askStyle(at + 1); })));
+    aloud(q.ask);
+    return;
+  }
+  const fit = suitsYou(answers);
+  settings.style = [fit.white[0], fit.black[0]];
+  saveSettings();
+  renderOpenings();
+  const name = (id) => OPENINGS.find((o) => o.id === id);
+  const part = (label, [id, why]) => [words("label", label), words("style-ask", name(id).name), words("hint-text", why), row("Explain it to me", "", () => explainOpening(name(id)))];
+  box.replaceChildren(...part("As White", fit.white), ...part("As Black, when they start with the e pawn", fit.black),
+    words("label", "As Black, when they start with the d pawn"), words("hint-text", fit.queen),
+    row("Ask me again", "", () => askStyle(0)));
+  aloud(fitWords(fit, (id) => name(id).name));
 }
 
 // ---------------------------------------------------------------- endgames
@@ -1818,6 +2060,9 @@ function puzzleSay(kind, title, text) {
   $("#puzzleCard").className = "card coach puzzle-card " + kind;
   $("#puzzleTitle").textContent = title;
   $("#puzzleFeedback").textContent = text;
+  hush();
+  const mode = voiceMode();
+  if (kind !== "neutral" && (mode === "all" || (mode === "mistakes" && kind === "blunder"))) say(`${title}. ${text}`);
 }
 
 function drawPuzzleBoard() {
@@ -1983,7 +2228,9 @@ function renderToday() {
     btn.onclick = () => setPanelMode(true);
   }
   $("#todayStats").textContent = `${solved} of ${PUZZLES.length} puzzles solved` + (seen ? `, ${Math.round((right / seen) * 100)}% right` : "");
-  $("#tasksHint").textContent = due.length ? `${due.length} puzzles due` : next ? "Next: " + next.name : "All lessons done";
+  renderCourse();
+  const lessonNow = nextLesson();
+  $("#tasksHint").textContent = lessonNow ? "Next: " + lessonNow.name : due.length ? `${due.length} puzzles due` : next ? "Next: " + next.name : "All lessons done";
 
   const n = todaysBlunders().length;
   show($("#blunderBtn"), n > 0);
@@ -2070,6 +2317,7 @@ function applyLooks() {
   Object.assign(document.documentElement.dataset, { board: settings.board, accent: settings.accent, backdrop: settings.backdrop });
   for (const k of ["coords", "dots", "evalbar"]) document.body.classList.toggle("no-" + k, !settings[k]);
   setSound({ on: settings.sound, volume: settings.volume, tone: settings.tone });
+  setVoice({ mode: settings.voice, pace: settings.pace, chosen: settings.voiceName });
   for (const group of $$("[data-setting]")) {
     for (const b of group.children) b.setAttribute("aria-pressed", String(b.dataset.value === settings[group.dataset.setting]));
   }
@@ -2099,6 +2347,7 @@ function wireSettings() {
       if (!b) return;
       change(group.dataset.setting, b.dataset.value);
       if (group.dataset.setting === "tone") playSample("move");
+      if (/voice|pace/.test(group.dataset.setting) && settings.voice !== "off") say("This is how I sound.");
     };
   }
   for (const t of $$("[data-toggle]")) t.onchange = () => { change(t.dataset.toggle, t.checked); if (t.checked && t.dataset.toggle === "sound") playSample("move"); };
@@ -2111,6 +2360,18 @@ function wireSettings() {
     applyLooks();
   };
   applyLooks();
+
+  const pick = $("#voiceSelect");
+  const list = () => {
+    const all = voices();
+    pick.replaceChildren(new Option("Natural coach", ""), ...all.map((v) => new Option(v.name.replace(/^Microsoft /, "").replace(/ - .*/, ""), v.name)));
+    pick.value = all.some((v) => v.name === settings.voiceName) ? settings.voiceName : "";
+  };
+  list();
+  if (window.speechSynthesis) speechSynthesis.addEventListener?.("voiceschanged", list);
+  pick.onchange = () => { change("voiceName", pick.value); say("This is how I sound."); };
+  startVoice((on) => $("#sayBtn").classList.toggle("on", on));
+  $("#sayBtn").onclick = () => (isSpeaking() ? hush() : S.talk ? talkGo(S.talk.at) : sayCard(true));
 }
 
 function wireShell() {
@@ -2143,7 +2404,12 @@ function wire() {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.watch) watchLine(b.dataset.watch);
-    else if (b.dataset.key) { S.watch++; showStep(b.dataset.key, +b.dataset.n); }
+    else if (b.dataset.key) {
+      S.watch++;
+      hush();
+      showStep(b.dataset.key, +b.dataset.n);
+      if (voiceMode() !== "off") say(S.what.caption);
+    }
   };
   $("#playBtn").onclick = startFromPanel;
   $("#undoBtn").onclick = takeBack;
@@ -2213,6 +2479,12 @@ function wire() {
 
   $("#freeOpponent").checked = settings.free;
   $("#freeOpponent").onchange = (e) => { settings.free = e.target.checked; saveSettings(); };
+  $("#explainBtn").onclick = () => explainOpening(picked);
+  $("#styleBtn").onclick = () => {
+    if ($("#styleBox").hidden) return askStyle();
+    $("#styleBox").hidden = true;
+    $("#styleBtn").setAttribute("aria-expanded", "false");
+  };
   $("#practiseBtn").onclick = () => startGuided(picked);
   $("#testBtn").onclick = () => startTest(picked);
 
@@ -2256,11 +2528,11 @@ function wirePreview() {
     if (!mv) return;
     if (S.preview.flipped !== S.board.flipped) S.preview.setFlipped(S.board.flipped);
     S.preview.render(after, { lastMove: { from: mv.from, to: mv.to }, coords: false });
-    const lost = S.drill || S.test || exploring() ? [] : inDanger(after, mv.color);
+    const lost = inLesson() || exploring() ? [] : inDanger(after, mv.color);
     $("#previewCaption").textContent = after.isCheckmate() ? `${mv.san} is checkmate.`
       : lost.length ? `After ${mv.san}, they can win your ${PIECE_WORD[lost[0].type]} on ${lost[0].square}.`
       : `After ${mv.san}, all your pieces are safe.`;
-    if (S.drill || S.test || exploring()) $("#previewCaption").textContent = `The board after ${mv.san}.`;
+    if (inLesson() || exploring()) $("#previewCaption").textContent = `The board after ${mv.san}.`;
   });
 }
 
@@ -2292,7 +2564,7 @@ async function boot() {
     }
     await S.bots.init();
     $("#engineStatus").textContent = "";
-    if (location.search.includes("test=1")) window.__test = { S, settings, progress, render, preAnalyse, checkEnd, startPractice, startRanked, loadPuzzle, mistakes: () => mistakes };
+    if (location.search.includes("test=1")) window.__test = { S, settings, progress, render, preAnalyse, checkEnd, startPractice, startRanked, loadPuzzle, COURSE, startCourse, explainOpening, mistakes: () => mistakes };
     document.addEventListener("visibilitychange", () => { if (document.hidden) keepCurrent(); });
     try {
       if (saved && saved.moves.length) resumeGame(saved);
