@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<title>Tichess</title>
+<link rel="icon" href="logo.png" />
+<link rel="stylesheet" href="styles.css" />
+<meta name="robots" content="noindex" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Tichess" />
+<meta name="theme-color" content="#302e2b" />
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<link rel="stylesheet" href="start.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="logo.png" alt="" width="24" height="24" />Tichess</div>
+  <div class="engine-status" id="engineStatus">Starting the engine</div>
+  <button class="settings-btn" id="settingsBtn" aria-haspopup="dialog">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10.5" cy="4.5" r="1.9" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="5.5" cy="11.5" r="1.9" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>Settings
+  </button>
+  <div class="window-buttons">
+    <button class="win-btn" id="winMin" title="Minimise" aria-label="Minimise">
+      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 5h7" stroke="currentColor" stroke-width="1.2"/></svg>
+    </button>
+    <button class="win-btn" id="winMax" title="Fill the screen" aria-label="Fill the screen">
+      <svg viewBox="0 0 10 10" aria-hidden="true"><rect x="1.6" y="1.6" width="6.8" height="6.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+    </button>
+    <button class="win-btn close" id="winClose" title="Close" aria-label="Close">
+      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.8 1.8l6.4 6.4M8.2 1.8 1.8 8.2" stroke="currentColor" stroke-width="1.2"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <!-- Column one: the board, with the players on top and the buttons under it. -->
+  <section class="col-board game-only">
+    <div class="players" id="clockRow">
+      <div class="player" id="clockYou">
+        <div class="player-id"><span class="player-name">You</span><span class="taken" id="takenYou"></span></div>
+        <span class="clock-time">--:--</span>
+      </div>
+      <div class="player opp" id="clockOpp">
+        <div class="player-id"><span class="player-name">Opponent</span><span class="taken" id="takenOpp"></span></div>
+        <span class="clock-time">--:--</span>
+      </div>
+    </div>
+    <div class="board-row">
+      <div class="evalbar" id="evalBar"><div class="evalbar-fill" id="evalFill"></div></div>
+      <div class="board-wrap">
+        <div class="board" id="board"></div>
+        <svg class="overlay" id="overlay" preserveAspectRatio="none"></svg>
+        <div class="gameover" id="gameOver">
+          <div class="gameover-card">
+            <div class="gameover-title" id="gameOverTitle"></div>
+            <div class="gameover-sub" id="gameOverSub"></div>
+            <div class="gameover-why" id="gameOverWhy"></div>
+            <div class="ranked-result" id="gameOverRating"></div>
+            <button class="btn wide" id="analyseBtn">Review this game</button>
+            <div class="pair">
+              <button class="btn ghost" id="rematchBtn">Rematch</button>
+              <button class="btn ghost" id="newGameBtn">New game</button>
+            </div>
+            <button class="btn text wide" id="reviewBtn">Look at the board</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="newGame">New game</button>
+      <button class="btn ghost" id="undoBtn">Undo my move</button>
+      <button class="btn ghost" id="hintBtn">Hint</button>
+      <button class="btn ghost" id="resignBtn">Resign</button>
+      <button class="btn ghost" id="flipBtn">Flip</button>
+      <div class="status" id="statusLine" role="status">Your move.</div>
+    </div>
+  </section>
+
+  <section class="col-board tactics-only">
+    <div class="players">
+      <div class="puzzle-head">
+        <span class="side-dot" id="puzzleSide"></span>
+        <span id="puzzlePrompt"></span>
+        <span class="puzzle-level" id="puzzleCount"></span>
+      </div>
+    </div>
+    <div class="board-row">
+      <div class="evalbar blank"></div>
+      <div class="board-wrap">
+        <div class="board" id="puzzleBoard"></div>
+        <svg class="overlay" id="puzzleOverlay" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="puzzleNext">Next puzzle</button>
+      <button class="btn ghost" id="puzzleRetry" style="display:none">Try again</button>
+      <button class="btn ghost" id="puzzleHint">Give me a clue</button>
+      <button class="btn ghost" id="puzzleLine">Show me why it works</button>
+      <div class="status" id="puzzleScore">Solved 0 today</div>
+    </div>
+  </section>
+
+  <!-- Column two: what the coach thinks, and the moves. -->
+  <section class="col-coach game-only">
+    <div class="card guide" id="guideBox" hidden>
+      <img class="guide-icon" id="guideIcon" alt="" />
+      <div>
+        <div class="label" id="guideLabel">Play this move</div>
+        <div class="guide-words" id="guideWords"></div>
+        <div class="guide-why" id="guideWhy"></div>
+      </div>
+    </div>
+    <div class="card coach neutral" id="coachBox">
+      <div class="coach-head"><div class="coach-title" id="coachTitle">Ready</div><span class="label" id="mistakeNavLabel"></span></div>
+      <div class="coach-body">
+        <div class="coach-text" id="coachText"></div>
+        <div id="bestMoves"></div>
+      </div>
+      <div class="coach-actions">
+        <div class="coach-pair">
+          <button class="btn" id="retryBtn" style="display:none">Take it back</button>
+          <button class="btn ghost" id="exploreBtn" style="display:none">Play as them</button>
+        </div>
+        <div class="mistake-nav" id="mistakeNav" hidden>
+          <button class="btn ghost" id="prevMistake" title="Previous mistake">Previous</button>
+          <button class="btn ghost" id="toSummary">Summary</button>
+          <button class="btn ghost" id="nextMistake" title="Next mistake">Next</button>
+        </div>
+        <button class="btn ghost wide" id="showMeBtn">Show me what happens</button>
+        <button class="btn ghost wide" id="threatBtn"><span class="long">What are they threatening?</span><span class="short">Their threat</span></button>
+        <button class="btn ghost wide" id="deeperBtn">Think deeper</button>
+      </div>
+    </div>
+    <div class="card moves">
+      <div class="label">Moves</div>
+      <div class="move-list" id="moveList"></div>
+      <div class="review-bar" data-review="game">
+        <button class="review-btn" data-act="start" title="Go to the start (Home)" aria-label="Go to the start">&#171;</button>
+        <button class="review-btn" data-act="prev" title="Back one move (left arrow)" aria-label="Back one move">&#8249;</button>
+        <span class="review-pos">Now</span>
+        <button class="review-btn" data-act="next" title="Forward one move (right arrow)" aria-label="Forward one move">&#8250;</button>
+        <button class="review-btn" data-act="end" title="Back to now (End)" aria-label="Back to the current position">&#187;</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="col-coach tactics-only">
+    <div class="card coach neutral puzzle-card" id="puzzleCard">
+      <div class="coach-title" id="puzzleTitle">Find the best move</div>
+      <div class="coach-body"><div class="coach-text" id="puzzleFeedback"></div></div>
+    </div>
+    <div class="card moves">
+      <div class="label">Moves so far</div>
+      <div class="move-list" id="puzzleMoves"></div>
+      <div class="review-bar" data-review="puzzle">
+        <button class="review-btn" data-act="start" title="Go to the start (Home)" aria-label="Go to the start">&#171;</button>
+        <button class="review-btn" data-act="prev" title="Back one move (left arrow)" aria-label="Back one move">&#8249;</button>
+        <span class="review-pos">Now</span>
+        <button class="review-btn" data-act="next" title="Forward one move (right arrow)" aria-label="Forward one move">&#8250;</button>
+        <button class="review-btn" data-act="end" title="Back to now (End)" aria-label="Back to the current position">&#187;</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Column three: choosing what to do. -->
+  <aside class="panel card">
+    <nav class="tabs">
+      <button class="tab" id="boardTab">Board</button>
+      <button class="tab active" data-tab="play">Play</button>
+      <button class="tab" data-tab="openings">Openings</button>
+      <button class="tab" data-tab="mistakes">Mistakes</button>
+      <button class="tab" data-tab="tactics">Tactics</button>
+      <button class="tab" data-tab="games">Games</button>
+    </nav>
+
+    <section class="view active" id="view-play">
+      <div class="tasks" id="todayCard">
+        <button class="tasks-toggle" id="tasksToggle" aria-expanded="false" aria-controls="tasksBody">
+          <b>Tasks</b><span id="tasksHint"></span><i class="chev" aria-hidden="true"></i>
+        </button>
+        <div class="tasks-body" id="tasksBody" hidden>
+          <div class="today-line" id="todayLine"></div>
+          <button class="btn wide" id="todayBtn">Start</button>
+          <button class="btn ghost wide" id="blunderBtn" style="display:none"></button>
+          <div class="today-stats" id="todayStats"></div>
+          <div id="ladderBox"></div>
+          <div id="trendBox">
+            <div class="label">Blunders per game, oldest to newest</div>
+            <div class="trend-bars" id="trendBars"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="segment">
+        <button class="mode-btn active" id="modePractice">Practice</button>
+        <button class="mode-btn" id="modeRanked">Ranked</button>
+      </div>
+
+      <div class="ranked-box" id="rankedBox" hidden>
+        <div class="label">Your rating</div>
+        <div class="rating-big" id="ratingValue">400</div>
+        <p>You play the bot closest to your rating, with a random colour and no help. Win to go up, lose to go down, and a draw changes nothing.</p>
+      </div>
+
+      <div class="practice-box" id="practiceBox">
+        <div class="label">Choose an opponent</div>
+        <div class="bot-list" id="botList"></div>
+        <div class="bot-note" id="botNote"></div>
+        <div class="slider-row">
+          <label for="eloSlider">Rating <b id="eloLabel">800</b></label>
+          <input type="range" id="eloSlider" min="250" max="3200" step="50" value="800" />
+        </div>
+      </div>
+
+      <div class="pair">
+        <label class="field" id="sideField">You play
+          <select id="sideSelect">
+            <option value="w">White</option>
+            <option value="b">Black</option>
+            <option value="r">Random</option>
+          </select>
+        </label>
+        <label class="field">Time
+          <select id="timeSelect">
+            <option value="0,0">No clock</option>
+            <option value="60000,0">1 min</option>
+            <option value="180000,2000">3 min + 2 sec</option>
+            <option value="300000,0">5 min</option>
+            <option value="600000,0">10 min</option>
+            <option value="900000,10000" selected>15 min + 10 sec</option>
+            <option value="1800000,0">30 min</option>
+          </select>
+        </label>
+      </div>
+      <button class="btn wide big" id="playBtn">Play</button>
+
+      <details class="options">
+        <summary>Board options<i class="chev" aria-hidden="true"></i></summary>
+        <label class="check"><input type="checkbox" id="threatsToggle" checked />Show pieces in danger</label>
+        <label class="check"><input type="checkbox" id="arrowsToggle" checked />Show arrows for the piece I pick up</label>
+        <label class="check"><input type="checkbox" id="previewToggle" checked />Preview the board after my move</label>
+        <label class="check"><input type="checkbox" id="soundToggle" checked />Sound</label>
+      </details>
+      <div class="preview-box" id="previewBox">
+        <div class="preview-wrap">
+          <div class="board mini" id="previewBoard"></div>
+          <svg class="overlay" id="previewOverlay" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="preview-caption" id="previewCaption">Pick up a piece and hover over a square to see what would happen.</div>
+      </div>
+    </section>
+
+    <section class="view" id="view-openings">
+      <div class="label">Pick an opening</div>
+      <div class="opening-list" id="openingList"></div>
+      <div class="opening-detail" id="openingDetail">
+        <h3 id="openingTitle">Choose one above</h3>
+        <p id="openingWhy">Learn it with arrows first. Then test yourself from memory.</p>
+        <div id="openingTools" hidden>
+          <div class="pair">
+            <button class="btn" id="practiseBtn">Learn with arrows</button>
+            <button class="btn ghost" id="testBtn">Test me</button>
+          </div>
+          <label class="check"><input type="checkbox" id="freeOpponent" />Let the bot leave the book sometimes</label>
+        </div>
+        <ol class="ideas" id="openingIdeas"></ol>
+        <div id="openingBranches"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-games">
+      <div class="label">Games you have finished <span class="pill" id="gameCount">0</span></div>
+      <p class="hint-text">Pick one to step through it or review it again.</p>
+      <div class="mistake-list" id="gameList"></div>
+    </section>
+
+    <section class="view" id="view-mistakes">
+      <div class="label">Mistakes you have made <span class="pill" id="mistakeCount">0</span></div>
+      <p class="hint-text">Every mistake in a game is saved here. Click one to play that position again, or drill them all.</p>
+      <div class="pair">
+        <button class="btn" id="drillStart">Drill my mistakes</button>
+        <button class="btn ghost" id="clearMistakes">Clear all</button>
+      </div>
+      <div class="mistake-list" id="mistakeList"></div>
+    </section>
+
+    <section class="view" id="view-tactics">
+      <div class="label">Lessons</div>
+      <div id="lessonList"></div>
+      <div class="label">Endgames against a strong defender</div>
+      <div id="endgameList"></div>
+    </section>
+  </aside>
+</main>
+
+<!-- Opens over the right-hand panel, so the board stays in view while you choose. -->
+<dialog class="settings card" id="settingsBox" aria-labelledby="settingsTitle">
+  <div class="settings-head">
+    <h2 id="settingsTitle">Settings</h2>
+    <button class="btn ghost" id="settingsReset">Reset</button>
+    <button class="btn ghost" id="settingsClose">Done</button>
+  </div>
+  <div class="settings-body">
+    <h3>Sound</h3>
+    <label class="check"><input type="checkbox" data-toggle="sound" />Play sounds</label>
+    <div class="slider-row">
+      <label for="volumeSlider">Volume <b id="volumeLabel">80</b></label>
+      <input type="range" id="volumeSlider" min="0" max="100" step="5" />
+    </div>
+    <div class="set-group"><div class="label">Wood sound</div>
+      <div class="segment" data-setting="tone" role="group">
+        <button data-value="soft">Soft</button>
+        <button data-value="natural">Natural</button>
+        <button data-value="crisp">Crisp</button>
+      </div>
+    </div>
+    <div class="set-group"><div class="label">Listen</div>
+      <div class="segment" id="soundTest"><button data-sound="move">Move</button><button data-sound="capture">Capture</button><button data-sound="check">Check</button><button data-sound="end">Game end</button></div>
+    </div>
+    <h3>Colours</h3>
+    <div class="set-group"><div class="label">Board</div>
+      <div class="swatches" data-setting="board" role="group">
+        <button data-value="green"><i class="swatch board-green"></i>Green</button>
+        <button data-value="brown"><i class="swatch board-brown"></i>Brown</button>
+        <button data-value="blue"><i class="swatch board-blue"></i>Blue</button>
+        <button data-value="purple"><i class="swatch board-purple"></i>Purple</button>
+        <button data-value="grey"><i class="swatch board-grey"></i>Grey</button>
+      </div>
+    </div>
+    <div class="set-group"><div class="label">Buttons and highlights</div>
+      <div class="swatches" data-setting="accent" role="group">
+        <button data-value="green"><i class="swatch accent-green"></i>Green</button>
+        <button data-value="blue"><i class="swatch accent-blue"></i>Blue</button>
+        <button data-value="purple"><i class="swatch accent-purple"></i>Purple</button>
+        <button data-value="orange"><i class="swatch accent-orange"></i>Orange</button>
+        <button data-value="pink"><i class="swatch accent-pink"></i>Pink</button>
+      </div>
+    </div>
+    <div class="set-group"><div class="label">Background</div>
+      <div class="swatches" data-setting="backdrop" role="group">
+        <button data-value="warm"><i class="swatch backdrop-warm"></i>Warm</button>
+        <button data-value="black"><i class="swatch backdrop-black"></i>Black</button>
+        <button data-value="slate"><i class="swatch backdrop-slate"></i>Slate</button>
+      </div>
+    </div>
+    <h3>On the board</h3>
+    <label class="check"><input type="checkbox" data-toggle="coords" />Letters and numbers on the edge</label>
+    <label class="check"><input type="checkbox" data-toggle="dots" />Dots where a piece can go</label>
+    <label class="check"><input type="checkbox" data-toggle="evalbar" />Bar showing who is winning</label>
+  </div>
+</dialog>
+
+<script src="start.js"></script>
+</body>
+</html>
