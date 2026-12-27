@@ -44,10 +44,12 @@ export function clipName(words) {
 export const readingTime = (text) => 900 + (text.split(/\s+/).length * 330) / RATE[pace];
 
 export const voices = () => (synth ? synth.getVoices().filter((v) => /^en/i.test(v.lang)) : []);
-function pickVoice() {
-  const all = voices();
-  return all.find((v) => v.name === chosen) || all.find((v) => /natural|premium|enhanced/i.test(v.name) && /GB/i.test(v.lang)) ||
-    all.find((v) => /GB/i.test(v.lang) && v.localService) || all.find((v) => v.localService) || all[0] || null;
+// The backup is a woman too, so the coach never changes into someone else.
+const WOMAN = /female|hazel|susan|sonia|libby|maisie|zira|aria|jenny|kate|serena|martha|stephanie|samantha|ava|allison|karen|moira|tessa|fiona|catherine|nicky|victoria/i;
+export function pickVoice(all = voices()) {
+  const women = all.filter((v) => WOMAN.test(v.name));
+  return all.find((v) => v.name === chosen) || women.find((v) => /natural|premium|enhanced/i.test(v.name)) ||
+    women.find((v) => /GB/i.test(v.lang) && v.localService) || women.find((v) => v.localService) || women[0] || all[0] || null;
 }
 
 function mark(on) {
@@ -91,12 +93,12 @@ export const prepare = (text) => { const n = clipName(spoken(text)); if (!chosen
 
 // ---- made on the spot
 
-let worker = null, workerReady = false, asked = 0;
+let worker = null, workerReady = false, workerFailed = false, asked = 0;
 const waiting = new Map();
 function startWorker() {
   if (worker || !window.phoneVoice) return;
   worker = new Worker(window.phoneVoice, { type: "module" });
-  const fail = () => { workerReady = false; for (const f of waiting.values()) f(null); waiting.clear(); };
+  const fail = () => { workerReady = false; workerFailed = true; for (const f of waiting.values()) f(null); waiting.clear(); };
   worker.onerror = fail;
   worker.onmessage = ({ data: { id, sound, failed } }) => {
     if (failed) return fail();
@@ -106,6 +108,8 @@ function startWorker() {
 }
 async function make(text) {
   let sound = null;
+  // Still loading: a short wait is better than starting in another voice.
+  for (let i = 0; i < 80 && worker && !workerReady && !workerFailed; i++) await wait(100);
   if (window.chessShell?.say) sound = await Promise.race([window.chessShell.say(text).catch(() => null), wait(12000)]);
   else if (workerReady) sound = await Promise.race([new Promise((r) => { waiting.set(++asked, r); worker.postMessage({ id: asked, text }); }), wait(12000)]);
   return sound ? new Blob([sound], { type: "audio/wav" }) : null;
