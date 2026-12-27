@@ -40,6 +40,25 @@
     await cache.put(ENGINE, new Response(new Blob(parts), { headers: { "Content-Type": "application/wasm" } }));
   }
 
+  const within = (ms, p) => Promise.race([p, new Promise((r) => setTimeout(r, ms, null))]);
+
+  // A newer version is used straight away, before the board appears. Without
+  // internet, or on a slow connection, the one on the phone opens instead.
+  async function update(reg) {
+    if (sessionStorage.getItem("updated")) return false;
+    await within(4000, reg.update().catch(() => {}));
+    const w = reg.waiting || reg.installing;
+    if (!w) return false;
+    if (w.state === "installing") await within(12000, new Promise((r) => { w.onstatechange = r; }));
+    if (w.state !== "installed") return false;
+    const swapped = new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", () => r(true), { once: true }));
+    w.postMessage("use-now");
+    if (!await within(4000, swapped)) return false;
+    sessionStorage.setItem("updated", "1");
+    location.reload();
+    return true;
+  }
+
   // The screen must not go dark while you think.
   const stayAwake = () => { if (!document.hidden && navigator.wakeLock) navigator.wakeLock.request("screen").catch(() => {}); };
 
@@ -56,6 +75,7 @@
           if (reg.active) location.reload();
         });
       }
+      else if (reg && await update(reg)) return;
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       await getCoach();
     } catch (e) {

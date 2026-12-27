@@ -339,8 +339,11 @@ function renderPlayers() {
     const victim = taker === "w" ? "b" : "w";
     const taken = hist.filter((m) => m.color === taker && m.captured).map((m) => m.captured)
       .sort((a, b) => "qrbnp".indexOf(a) - "qrbnp".indexOf(b));
+    // The phone has less room: one icon for each kind of piece, and how many.
+    const many = (t) => taken.filter((x) => x === t).length;
     el.innerHTML = taken.map((t, i) =>
-      `<img class="${i && taken[i - 1] !== t ? "next" : ""}" src="pieces/${victim}${t.toUpperCase()}.svg" alt="${PIECE_WORD[t]}">`
+      `<img class="${!i ? "" : taken[i - 1] !== t ? "next" : "again"}" src="pieces/${victim}${t.toUpperCase()}.svg" alt="${PIECE_WORD[t]}">` +
+      (taken[i + 1] !== t && many(t) > 1 ? `<i class="short">${many(t)}</i>` : "")
     ).join("") + (diff > 0 ? `<b>+${diff}</b>` : "");
   };
   fill($("#takenYou"), you, lead);
@@ -725,6 +728,9 @@ function paintCoach({ kind, title, text, action, best, html = "" }) {
   }
   $("#bestMoves").innerHTML = extra;
   $(".coach-body").scrollTop = 0;
+  // On the phone the page scrolls: new words start at their top, under the board.
+  const page = $("main");
+  page.scrollTop = Math.min(page.scrollTop, $("#clockRow").offsetHeight);
 }
 
 function renderCoachButtons() {
@@ -1293,7 +1299,7 @@ function disarmResign() {
 function resign() {
   if (isOver() || S.drill || S.test) return;
   if (!resignTimer) {
-    $("#resignBtn").textContent = "Press again to resign";
+    $("#resignBtn").textContent = isPhone.matches ? "Sure?" : "Press again to resign";
     resignTimer = setTimeout(disarmResign, 3000);
     return;
   }
@@ -2003,7 +2009,11 @@ function renderToday() {
 // On a phone the board and the menus are separate pages; on a computer both show.
 const isPhone = matchMedia("(max-width: 700px)");
 const canHover = matchMedia("(hover: hover)");
-const showMenu = (on) => document.body.classList.toggle("menu", on);
+let learnPage = "openings";
+const showMenu = (on) => {
+  document.body.classList.toggle("menu", on);
+  $("main").scrollTop = 0;
+};
 const newGame = () => {
   if (!isPhone.matches) return startFromPanel();
   switchTab("play");
@@ -2011,6 +2021,11 @@ const newGame = () => {
 };
 
 function switchTab(name) {
+  // The phone keeps these three under one Learn tab.
+  const learn = ["openings", "tactics", "mistakes"].includes(name);
+  if (learn) learnPage = name;
+  document.body.classList.toggle("learn", learn);
+  $$("[data-learn]").forEach((b) => b.classList.toggle("active", b.dataset.learn === name));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
   document.body.classList.toggle("tactics", name === "tactics");
@@ -2118,6 +2133,8 @@ function wireShell() {
 function wire() {
   wireShell();
   $$(".tab").forEach((t) => (t.onclick = () => { switchTab(t.dataset.tab); showMenu(true); }));
+  $("#learnTab").onclick = () => { switchTab(learnPage); showMenu(true); };
+  $$("[data-learn]").forEach((b) => (b.onclick = () => { switchTab(b.dataset.learn); showMenu(true); }));
   $("#boardTab").onclick = () => { closePromotion(); showMenu(false); };
 
   $("#newGame").onclick = () => (S.branch ? endBranch() : newGame());

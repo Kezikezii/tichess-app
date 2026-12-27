@@ -71,7 +71,7 @@
     </div>
     <div class="actions">
       <button class="btn" id="newGame">New game</button>
-      <button class="btn ghost" id="undoBtn">Undo my move</button>
+      <button class="btn ghost" id="undoBtn">Undo<span class="long"> my move</span></button>
       <button class="btn ghost" id="hintBtn">Hint</button>
       <button class="btn ghost" id="resignBtn">Resign</button>
       <button class="btn ghost" id="flipBtn">Flip</button>
@@ -168,13 +168,19 @@
   <!-- Column three: choosing what to do. -->
   <aside class="panel card">
     <nav class="tabs">
-      <button class="tab" id="boardTab">Board</button>
-      <button class="tab active" data-tab="play">Play</button>
+      <button class="tab" id="boardTab"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M12 4v16M4 12h16"/></svg>Board</button>
+      <button class="tab active" data-tab="play"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Play</button>
+      <button class="tab" id="learnTab"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7c-2-1.6-4.6-2-8-2v13c3.4 0 6 .4 8 2 2-1.6 4.6-2 8-2V5c-3.4 0-6 .4-8 2zM12 7v13"/></svg>Learn</button>
       <button class="tab" data-tab="openings">Openings</button>
       <button class="tab" data-tab="mistakes">Mistakes</button>
       <button class="tab" data-tab="tactics">Tactics</button>
-      <button class="tab" data-tab="games">Games</button>
+      <button class="tab" data-tab="games"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>Games</button>
     </nav>
+    <div class="segment learn-nav" id="learnNav">
+      <button class="mode-btn" data-learn="openings">Openings</button>
+      <button class="mode-btn" data-learn="tactics">Tactics</button>
+      <button class="mode-btn" data-learn="mistakes">Mistakes</button>
+    </div>
 
     <section class="view active" id="view-play">
       <div class="tasks" id="todayCard">
