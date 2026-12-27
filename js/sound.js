@@ -4,13 +4,13 @@
 //
 //   light  a piece being put down
 //   firm   a heavier knock, for captures and endings
-//   tap    a dry tap, for the phone
 //
-// A phone speaker cannot play the deep part of a knock. Without it, "light" is
-// one ringing note, like an arcade blip. "tap" has no ring, so it stays wood.
+// A phone speaker cannot play the deep part of these, and what is left sounds
+// like rubber. The phone has its own recordings instead, of real chess pieces
+// being put down: soft, natural and crisp are three different sets.
 
 const PHONE = typeof window !== "undefined" && !!window.phoneEngine;
-const TAKES = 5;
+const TAKES = PHONE ? { soft: 5, natural: 3, crisp: 4 } : { light: 5, firm: 5 };
 let ctx = null;
 let out = null;
 let enabled = true;
@@ -18,30 +18,29 @@ let speedScale = 1;
 
 // The same recordings, voiced three ways.
 const TONES = PHONE ? {
-  soft:    { boost: -9, speed: 0.93 },
-  natural: { boost: -4, speed: 1 },
-  crisp:   { boost: 2, speed: 1.06 },
+  soft: { boost: 0, speed: 1 }, natural: { boost: 0, speed: 1 }, crisp: { boost: 0, speed: 1 },
 } : {
   soft:    { boost: -7, speed: 0.92 },
   natural: { boost: 5, speed: 1 },
   crisp:   { boost: 9, speed: 1.12 },
 };
 
-const buffers = PHONE ? { tap: [], firm: [] } : { light: [], firm: [] };
-const last = { light: -1, firm: -1, tap: -1 };
+const buffers = Object.fromEntries(Object.keys(TAKES).map((kind) => [kind, []]));
+const last = {};
+let pieces = "soft"; // which set the phone plays
 
 // Each sound is a few knocks: [recording, seconds from now, loudness, speed].
 // Speed also sets the pitch. Keep it near 1, or the wood stops sounding real.
-// The phone keeps every knock at the same pitch: two pitches in a row is a tune.
+// On the phone everything is one knock: two close together sound like a bounce.
 export const SOUNDS = PHONE ? {
-  move:    [["tap", 0, 1.15, 1], ["firm", 0, 0.25, 1]],
-  capture: [["tap", 0, 1, 1], ["firm", 0.03, 0.65, 1]],
-  castle:  [["tap", 0, 1, 1], ["tap", 0.13, 1.15, 1]],
-  promote: [["tap", 0, 1, 1], ["firm", 0.11, 0.65, 1]],
-  check:   [["tap", 0, 1.15, 1], ["tap", 0.09, 1, 1]],
-  illegal: [["firm", 0, 0.3, 1]],
-  start:   [["tap", 0, 0.7, 1], ["tap", 0.12, 0.85, 1]],
-  end:     [["firm", 0, 0.6, 1], ["firm", 0.2, 0.68, 1]],
+  move:    [["piece", 0, 0.8, 1]],
+  capture: [["piece", 0, 1, 0.95]],
+  castle:  [["piece", 0, 0.9, 1]],
+  promote: [["piece", 0, 1, 1]],
+  check:   [["piece", 0, 1, 1]],
+  illegal: [["piece", 0, 0.35, 0.95]],
+  start:   [["piece", 0, 0.7, 1]],
+  end:     [["piece", 0, 1, 0.93]],
 } : {
   move:    [["light", 0, 0.75, 1]],
   capture: [["light", 0, 0.6, 1.18], ["firm", 0.035, 0.75, 1.12]],
@@ -62,21 +61,15 @@ export function makeOutput(c, tone = "natural", volume = 80) {
   crisp.gain.value = TONES[tone].boost;
   const master = c.createGain();
   master.gain.value = volume / 80;
-  if (PHONE) {
-    // Drop what the speaker cannot play, so the rest can be as loud as it needs.
-    const deep = c.createBiquadFilter();
-    deep.type = "highpass";
-    deep.frequency.value = 200;
-    master.gain.value *= 1.35;
-    crisp.connect(deep).connect(master).connect(c.destination);
-  } else crisp.connect(master).connect(c.destination);
+  crisp.connect(master).connect(c.destination);
+  pieces = tone;
   speedScale = TONES[tone].speed;
   return crisp;
 }
 
 export async function loadSounds(c) {
   await Promise.all(Object.keys(buffers).flatMap((kind) =>
-    Array.from({ length: TAKES }, async (_, i) => {
+    Array.from({ length: TAKES[kind] }, async (_, i) => {
       const data = await (await fetch(`sounds/${kind}${i}.ogg`)).arrayBuffer();
       buffers[kind][i] = await c.decodeAudioData(data);
     })));
@@ -85,10 +78,11 @@ export async function loadSounds(c) {
 // No two knocks in a row use the same recording, and each one lands slightly
 // differently, the way a hand does.
 export function schedule(c, dest, name, t) {
-  for (const [kind, delay, loudness, speed] of SOUNDS[name]) {
-    let take = Math.floor(Math.random() * (TAKES - 1));
+  for (const [group, delay, loudness, speed] of SOUNDS[name]) {
+    const kind = PHONE ? pieces : group;
+    let take = Math.floor(Math.random() * (TAKES[kind] - 1));
     if (take >= last[kind]) take++;
-    if (last[kind] < 0) take = 0;
+    if (last[kind] === undefined) take = 0;
     if (!buffers[kind][take]) continue;
     last[kind] = take;
     const src = c.createBufferSource();
